@@ -27,7 +27,12 @@ main{max-width:1160px;margin:22px auto;padding:0 14px}.intro{display:flex;justif
 </div><div class="legend"><span><i class="dot" style="background:#17643b"></i>Tenant</span><span><i class="dot" style="background:#b92d35"></i>Area acara</span><span><i class="dot" style="background:#2877a2"></i>Fasilitas & akses</span></div></section>
 <aside class="panel side"><div class="eyebrow" id="category">Selamat datang</div><h3 id="placeName">Pilih lokasi pada denah</h3><img id="logoPreview" class="tenant-logo" alt="Logo tenant"><p id="description">Klik nomor booth untuk melihat nama tenant, logo, dan informasi yang tersedia.</p><div id="adminEditor" class="admin"><div class="eyebrow">Edit lokasi terpilih</div><label class="field">Nama / judul<input id="editName" placeholder="Nama tenant"></label><label class="field">Deskripsi<textarea id="editDesc" placeholder="Produk atau informasi tenant"></textarea></label><label class="field">Upload logo<input type="file" id="editLogo" accept="image/*"></label><div class="actions"><button class="btn green" id="save">Simpan di perangkat</button><button class="btn light" id="clearLogo">Hapus logo</button></div><div class="admin-note">Mode admin pada file demo ini hanya menyimpan perubahan di browser/perangkat ini. Belum ada login aman atau sinkronisasi online.</div><div class="actions"><button class="btn light" id="export">Ekspor data</button><label class="btn light" style="cursor:pointer">Impor data<input type="file" id="import" accept=".json,application/json" style="display:none"></label></div></div></aside></div>
 </main><div class="foot">KAIROS FESTIVAL 2026 · “Allah Menyertai Kita” · Matius 1:23</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+const sb = window.supabase.createClient(
+  "https://siddvoxaznricounvfzx.supabase.co",
+  "sb_publishable_DCYDcnhHQFzs4CInvWZPPw_SSkT0V1H"
+);
 const defaults={
 "1":["Tenant Booth 1","Informasi tenant akan ditambahkan panitia."],"2":["Tenant Booth 2","Informasi tenant akan ditambahkan panitia."],"3":["Tenant Booth 3","Informasi tenant akan ditambahkan panitia."],"4":["Tenant Booth 4","Informasi tenant akan ditambahkan panitia."],"5":["Tenant Booth 5","Informasi tenant akan ditambahkan panitia."],"6":["Tenant Booth 6","Informasi tenant akan ditambahkan panitia."],"7":["Tenant Booth 7","Informasi tenant akan ditambahkan panitia."],"8":["Tenant Booth 8","Informasi tenant akan ditambahkan panitia."],"9":["Tenant Booth 9","Informasi tenant akan ditambahkan panitia."],"10":["Tenant Booth 10","Informasi tenant akan ditambahkan panitia."],"11":["Tenant Booth 11","Informasi tenant akan ditambahkan panitia."],"12":["Tenant Booth 12","Informasi tenant akan ditambahkan panitia."],"13":["Booth 13 — Ekraf","Area Ekonomi Kreatif."],"14":["Booth 14 — Datapoint","Area Datapoint."],"stage":["Panggung Utama","Area panggung festival."],"arcade":["Arcade Games","Area permainan."],"reg":["Meja Registrasi","Registrasi dan pusat informasi pengunjung."],"seats":["Kursi Pengunjung","Area tempat duduk pengunjung."],"in":["Pintu Masuk (IN)","Akses masuk pengunjung."],"out":["Pintu Keluar (OUT)","Akses keluar pengunjung."]};
 let data=JSON.parse(localStorage.getItem("kairosDemoData")||"null")||{};
@@ -35,14 +40,179 @@ let selected=null,admin=false,filter="all";
 const $=id=>document.getElementById(id), pins=[...document.querySelectorAll(".pin")];
 function record(id){return data[id]||{name:defaults[id][0],desc:defaults[id][1],logo:""}}
 function show(id){selected=id;pins.forEach(p=>p.classList.toggle("selected",p.dataset.id===id));let d=record(id);$("category").textContent=Number(id)?"Tenant / Booth":"Fasilitas & area";$("placeName").textContent=d.name;$("description").textContent=d.desc;$("logoPreview").style.display=d.logo?"block":"none";$("logoPreview").src=d.logo||"";if(admin){$("editName").value=d.name;$("editDesc").value=d.desc;$("editLogo").value=""}}
-function toggleAdmin(){admin=!admin;$("adminEditor").classList.toggle("show",admin);$("adminToggle").textContent=admin?"Keluar Mode Admin":"Masuk Mode Admin";$("modeLabel").textContent=admin?"Mode Admin (demo)":"Mode Pengunjung";if(selected)show(selected)}
+
+async function toggleAdmin(){
+  if(admin){
+    await sb.auth.signOut();
+    admin=false;
+    $("adminEditor").classList.remove("show");
+    $("adminToggle").textContent="Masuk Mode Admin";
+    $("modeLabel").textContent="Mode Pengunjung";
+    if(selected)show(selected);
+    return;
+  }
+
+  const email=prompt("Masukkan email admin Supabase:");
+  if(!email)return;
+
+  const password=prompt("Masukkan password admin Supabase:");
+  if(!password)return;
+
+  const {data:loginData,error:loginError}=await sb.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  if(loginError){
+    alert("Login gagal: "+loginError.message);
+    return;
+  }
+
+  const {data:roleData,error:roleError}=await sb
+    .from("user_roles")
+    .select("role")
+    .eq("user_id",loginData.user.id)
+    .maybeSingle();
+
+  if(roleError || roleData?.role!=="admin"){
+    await sb.auth.signOut();
+    alert("Akun ini tidak memiliki akses admin.");
+    return;
+  }
+
+  admin=true;
+  $("adminEditor").classList.add("show");
+  $("adminToggle").textContent="Keluar Mode Admin";
+  $("modeLabel").textContent="Mode Admin";
+  if(selected)show(selected);
+
+  alert("Berhasil login sebagai admin!");
+}
+
 pins.forEach(p=>p.addEventListener("click",()=>show(p.dataset.id)));
 $("adminToggle").onclick=toggleAdmin;
-$("save").onclick=()=>{if(!selected)return alert("Pilih booth atau area pada denah terlebih dahulu.");let old=record(selected);data[selected]={name:$("editName").value.trim()||old.name,desc:$("editDesc").value.trim(),logo:old.logo};let f=$("editLogo").files[0];if(f){let r=new FileReader();r.onload=()=>{data[selected].logo=r.result;persist();show(selected)};r.readAsDataURL(f)}else{persist();show(selected)}};
+
+
+$("save").onclick = async () => {
+  if (!admin) return alert("Silakan login sebagai admin.");
+  if (!selected) return alert("Pilih booth atau area terlebih dahulu.");
+
+  const isTenant = !isNaN(Number(selected));
+  const table = isTenant ? "tenants" : "facilities";
+  const old = record(selected);
+
+  const name = $("editName").value.trim() || old.name;
+  const description = $("editDesc").value.trim();
+
+  let logoUrl = old.logo;
+
+  // Upload logo hanya untuk tenant
+  const file = $("editLogo").files[0];
+
+  if (file && isTenant) {
+    logoUrl = await uploadTenantLogo(file, selected);
+    if (!logoUrl) return;
+  }
+
+  const updateData = {
+    name,
+    description
+  };
+
+  if (isTenant && file) {
+    updateData.logo_url = logoUrl;
+  }
+
+  const { error } = await sb
+    .from(table)
+    .update(updateData)
+    .eq("map_id", selected);
+
+  if (error) {
+    alert("Gagal menyimpan: " + error.message);
+    return;
+  }
+
+  data[selected] = {
+    ...old,
+    name,
+    desc: description,
+    logo: logoUrl || ""
+  };
+
+  show(selected);
+  
+  show(selected);
+  alert("Perubahan berhasil disimpan ke Supabase!");
+};
+
 function persist(){localStorage.setItem("kairosDemoData",JSON.stringify(data));alert("Perubahan tersimpan di browser/perangkat ini.")}
-$("clearLogo").onclick=()=>{if(!selected)return;let d=record(selected);data[selected]={...d,logo:""};persist();show(selected)};
+
+async function uploadTenantLogo(file, mapId) {
+  const extension = file.name.split(".").pop().toLowerCase();
+  const filePath = `${mapId}-${Date.now()}.${extension}`;
+
+  const { error: uploadError } = await sb.storage
+    .from("tenant-logos")
+    .upload(filePath, file, {
+      upsert: true
+    });
+
+  if (uploadError) {
+    alert("Upload logo gagal: " + uploadError.message);
+    return null;
+  }
+
+  const { data: urlData } = sb.storage
+    .from("tenant-logos")
+    .getPublicUrl(filePath);
+
+  return urlData.publicUrl;
+}
+
 $("export").onclick=()=>{let blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="kairos-festival-data.json";a.click();URL.revokeObjectURL(a.href)};
 $("import").onchange=e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{data=JSON.parse(r.result);persist();if(selected)show(selected)}catch{alert("File JSON tidak valid.")}};r.readAsText(f)};
 document.querySelectorAll(".filter").forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll(".filter").forEach(x=>x.classList.toggle("active",x===b));apply()});
 $("search").oninput=apply;function apply(){let q=$("search").value.toLowerCase();pins.forEach(p=>{let d=record(p.dataset.id),isTenant=!isNaN(Number(p.dataset.id));p.classList.toggle("hidden",!(filter==="all"||(filter==="tenant"&&isTenant)||(filter==="facility"&&!isTenant))||!(d.name+" "+d.desc).toLowerCase().includes(q))})}
+
+async function loadMapData(){
+  const [tenantResult, facilityResult] = await Promise.all([
+    sb.from("tenants")
+      .select("map_id,name,description,logo_url")
+      .eq("is_active", true),
+
+    sb.from("facilities")
+      .select("map_id,name,description,icon")
+      .eq("is_active", true)
+  ]);
+
+  if(tenantResult.error || facilityResult.error){
+    console.error("Gagal membaca Supabase:", tenantResult.error, facilityResult.error);
+    alert("Data Supabase gagal dimuat. Periksa koneksi dan izin database.");
+    return;
+  }
+
+  tenantResult.data.forEach(item => {
+    data[item.map_id] = {
+      name: item.name,
+      desc: item.description || "",
+      logo: item.logo_url || ""
+    };
+  });
+
+  facilityResult.data.forEach(item => {
+    data[item.map_id] = {
+      name: item.name,
+      desc: item.description || "",
+      logo: ""
+    };
+  });
+
+  if(selected) show(selected);
+  apply();
+
+  console.log("Data Kairos Festival berhasil dimuat dari Supabase.");
+}
+
+loadMapData();
 </script></body></html>
